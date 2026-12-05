@@ -1,0 +1,92 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&family=Inter:wght@400;500;600&display=swap');
+
+/*
+ * Botanical Calm — semantic design tokens (Pawly)
+ * The only file where raw brand hex values appear.
+ * Format: HSL channels for Tailwind's hsl(var(--token)) usage.
+ */
+:root {
+  /* Core palette */
+  --forest: 163 45% 16%;        /* #173D32 primary */
+  --sage: 142 18% 62%;          /* #8BAF98 secondary */
+  --coral: 13 82% 69%;          /* #F18B70 accent */
+  --honey: 43 72% 69%;          /* #E9C979 highlight */
+
+  /* Semantic surfaces */
+  --background: 72 29% 96%;     /* #F6F7F2 */
+  --foreground: 153 20% 17%;    /* #23352D */
+  --card: 0 0% 100%;
+  --card-foreground: 153 20% 17%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 153 20% 17%;
+  --muted: 72 20% 93%;          /* tint of background */
+  --muted-foreground: 143 5% 49%; /* #77847C */
+  --border: 111 14% 90%;        /* #E3E9E2 */
+  --input: 111 14% 86%;
+  --primary: 163 45% 16%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 142 18% 62%;
+  --secondary-foreground: 163 45% 12%;
+  --accent: 13 82% 69%;
+  --accent-foreground: 153 20% 17%;
+  --destructive: 3 61% 59%;     /* #D65F58 */
+  --destructive-foreground: 0 0% 100%;
+  --success: 147 40% 37%;       /* #39845B */
+  --warning: 37 66% 53%;        /* #D69A38 */
+  --warning-foreground: 37 51% 30%; /* darker honey-brown, AA on white */
+  --ring: 142 25% 45%;
+
+  /* Charts: forest, sage, coral, honey, success */
+  --chart-1: 163 45% 16%;
+  --chart-2: 142 18% 62%;
+  --chart-3: 13 82% 69%;
+  --chart-4: 43 72% 69%;
+  --chart-5: 147 40% 37%;
+
+  /* Shape */
+  --radius: 0.625rem;           /* 10px — buttons & inputs */
+  --radius-card: 1rem;          /* 16px — cards */
+
+  /* Soft shadows */
+  --shadow-card: 0 1px 2px rgb(23 61 50 / 0.05), 0 4px 16px rgb(23 61 50 / 0.06);
+  --shadow-pop: 0 4px 8px rgb(23 61 50 / 0.08), 0 12px 32px rgb(23 61 50 / 0.12);
+}
+
+@layer base {
+  * {
+    border-color: hsl(var(--border));
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-family: 'Inter', system-ui, sans-serif;
+    line-height: 1.5;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    font-weight: 600;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
