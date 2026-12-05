@@ -1,7 +1,7 @@
 # DATABASE_SCHEMA.md
 
-Status: Implemented in Phase 3 (migration `20261204175747_20261204_000001_create_pawly_schema`)
-Last updated: 2026-12-04
+Status: Implemented in Phase 3 (migration `20261204175747_20261204_000001_create_pawly_schema`) + AI Care Planner tables (migration `20261205000000_create_ai_care_planner`)
+Last updated: 2026-12-05
 
 PostgreSQL via Supabase. Conventions for every table:
 
@@ -121,6 +121,49 @@ Index: `(user_id, next_due_date)` for due-soon queries.
 
 Index: `(user_id, scheduled_at)`.
 
+### ai_care_plans (Phase 8/9)
+One row per AI-generated care plan; owner's text is the source of truth.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid PK | |
+| user_id | uuid FK → auth.users cascade | default `auth.uid()` |
+| pet_id | uuid FK → pets cascade | |
+| instruction_text | text 10–2000 | the owner's plain-language instructions |
+| preferences | text ≤ 200 | nullable |
+| plan_title | text ≤ 120 | default 'Care plan' |
+| summary | text ≤ 400 | nullable |
+| items | jsonb array ≤ 60 KB | draft plan items |
+| approved_items | jsonb | set on activation |
+| status | text | `draft` \| `activated` |
+| activated_at | timestamptz | nullable |
+
+Index: `(user_id, pet_id, created_at DESC)`. Triggers: `set_updated_at`,
+`enforce_pet_owner`. RLS: owner-only, pet must exist, not soft-deleted;
+UPDATE/DELETE only while `status = 'draft'`. Column grants: INSERT
+`(pet_id, instruction_text, preferences, plan_title, summary, items)`,
+UPDATE `(plan_title, summary, items)`, SELECT + DELETE row-level only.
+
+### ai_generation_log (Phase 8/9)
+Rate-limit ledger for AI generation (10 per user per hour). No client
+grants at all; written only by `claim_ai_generation()`.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | bigint identity PK | |
+| user_id | uuid FK → auth.users cascade | |
+| created_at | timestamptz | |
+
+Index: `(user_id, created_at)`.
+
+### Database functions (Phase 8/9)
+- `claim_ai_generation() returns boolean` — SECURITY DEFINER; advisory-
+  lock protected rate-limit claim; EXECUTE granted to `authenticated`.
+- `activate_care_plan(p_plan_id uuid, p_items jsonb) returns jsonb` —
+  SECURITY DEFINER; one transaction: validates items, inserts
+  `care_tasks` with `source = 'ai'` (duplicates skipped), marks plan
+  activated; EXECUTE granted to `authenticated`.
+
 ## Relationships
 
 ```
@@ -143,5 +186,6 @@ row itself is soft-deleted (`deleted_at`) and filtered in queries.
 ## Migration plan
 
 Applied in order by phase: 3 (schema + RLS + grants), 4 (profiles trigger),
-8 (nothing new — AI tasks reuse `care_tasks`). Migrations are applied via
-the Bolt Supabase MCP `apply_migration` tool only.
+AI Care Planner (`20261205000000_create_ai_care_planner`: `ai_care_plans`,
+`ai_generation_log`, `claim_ai_generation`, `activate_care_plan`).
+Migrations are applied via the Bolt Supabase MCP `apply_migration` tool only.

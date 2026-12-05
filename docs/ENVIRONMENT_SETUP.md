@@ -13,16 +13,17 @@ automatically — do not hand-edit `.env` for Supabase values.
 | --- | --- | --- | --- |
 | `VITE_SUPABASE_URL` | Client | Phase 3+ | `https://YOUR_PROJECT_REF.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Client | Phase 3+ | `your-anon-key` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Edge Functions only | Phase 8 | `your-service-role-key` |
-| `OPENAI_API_KEY` | Edge Function secret | Phase 8 | `your-openai-api-key` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Provided by the platform | Not used by the AI planner (RLS-first) | n/a |
+| `GEMINI_API_KEY` | Edge Function secret | Phase 8/9 | `your-gemini-api-key` |
+| `GEMINI_MODEL` | Edge Function secret (optional) | Phase 8/9 | defaults to `gemini-3.5-flash-lite` |
+| `ALLOWED_ORIGINS` | Edge Function secret (optional) | Phase 8/9 | comma-separated origin allowlist |
 
 Rules:
 
 - Only `VITE_`-prefixed variables reach the client bundle. Nothing secret
   may be `VITE_`-prefixed.
-- `SUPABASE_SERVICE_ROLE_KEY` and `OPENAI_API_KEY` are set as **Edge
-  Function secrets** (Supabase dashboard or deploy tooling), never in
-  `.env`, never in the repo.
+- `GEMINI_API_KEY` (plus optional `GEMINI_MODEL`, `ALLOWED_ORIGINS`) are
+  set as **Edge Function secrets**, never in `.env`, never in the repo.
 - The anon key is safe to expose only because RLS is enabled on every
   table before any client reads data.
 
@@ -39,5 +40,5 @@ Rules:
 
 - Phases 1–2 run with no real credentials (tokens are placeholders).
 - Phase 3 requires a Supabase project (provisioned automatically in Bolt).
-- Phase 8 requires adding `OPENAI_API_KEY` to Edge Function secrets before
-  the planner will return proposals.
+- Phase 8/9 (AI Care Planner) requires adding `GEMINI_API_KEY` to Edge
+  Function secrets before the planner will return plans.

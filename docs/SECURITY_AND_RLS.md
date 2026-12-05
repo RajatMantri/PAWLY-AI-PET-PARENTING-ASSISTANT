@@ -1,7 +1,7 @@
 # SECURITY_AND_RLS.md
 
-Status: Approved for V1 (enforced from Phase 3 — live as of migration `20261204175747_20261204_000001_create_pawly_schema`)
-Last updated: 2026-12-04
+Status: Approved for V1 (enforced from Phase 3 — live as of migration `20261204175747_20261204_000001_create_pawly_schema`); AI Care Planner tables added in migration `20261205000000_create_ai_care_planner`
+Last updated: 2026-12-05
 
 > **Phase 3 implementation notes (deviations from the original sketch):**
 > - Email confirmation is **OFF** during the hackathon build (per platform default
@@ -21,6 +21,17 @@ Last updated: 2026-12-04
 >   (`{user_id}/{pet_id}/{filename}` for photos) and validate file extensions;
 >   `pet-photos` allows jpeg/png/webp/gif, `pet-documents` allows pdf plus images,
 >   both capped at 5 MB by the bucket.
+>
+> **AI Care Planner additions (migration `20261205000000`):**
+> - `ai_care_plans` is owner-scoped twice: `user_id = auth.uid()` plus an EXISTS
+>   check that the pet is owned by the caller and not soft-deleted. UPDATE and
+>   DELETE are further restricted to `status = 'draft'`.
+> - Clients have **no grant** to write `care_tasks.source`; activation therefore
+>   runs inside the SECURITY DEFINER function `activate_care_plan` (one
+>   transaction), not from the client.
+> - `ai_generation_log` (rate limit) has **no** client grants at all; it is only
+>   written by the SECURITY DEFINER function `claim_ai_generation`, which is
+>   advisory-lock protected against concurrent requests.
 
 ## 1. Supabase Auth
 
@@ -85,7 +96,7 @@ Column-level grants protect any column users must not control.
 
 ## 5. Server-side secret management
 
-- Secrets (OpenAI key, service role) live only in Supabase Edge Function
+- Secrets (Gemini key) live only in Supabase Edge Function
   secrets — never in `.env` that ships to the client, never in the repo.
 - `.env.example` contains placeholders only. `.env` is gitignored.
 - Public env exposure is limited to `VITE_SUPABASE_URL` and
@@ -93,16 +104,27 @@ Column-level grants protect any column users must not control.
 
 ## 6. API security (Edge Functions)
 
-- Every function verifies the caller's JWT (`verify_jwt: true`) and
-  checks ownership of the referenced pet before any service-role query.
-- All request bodies validated with Zod; unknown fields stripped.
+- Every function verifies the caller's JWT (`verify_jwt: true`)
+  and checks ownership of the referenced pet before any query. The
+  `generate-care-plan` function uses the caller's own JWT with the anon
+  key, so RLS applies to every query (no service-role key).
+- Request bodies validated (length caps, UUID check); the AI model's
+  output is re-validated field by field server-side (`checkPlan`)
+  before it reaches the client.
 - Responses are generic on failure: `{ "error": { "code": "...",
   "message": "..." } }` — no stack traces, no key material, no model
-  internals.
-- CORS: explicit origin allowlist; credentials not required (bearer JWT).
-- OpenAI prompts/system messages are assembled server-side; user content
-  is interpolated only into user-role messages, never into system prompts.
-- Outbound calls limited to `https://api.openai.com` (allowlisted).
+  internals. The owner's text is never logged.
+- CORS: origin allowlist via the `ALLOWED_ORIGINS` secret (any origin if
+  unset — acceptable because every request needs a user token);
+  credentials not required (bearer JWT).
+- Prompts/system messages are assembled server-side; user content
+  is interpolated only into user-role messages, never into system
+  prompts. Prompt-injection rule stated in the system prompt.
+- Outbound calls limited to `https://generativelanguage.googleapis.com`
+  (Gemini API).
+- Rate limit: `claim_ai_generation` database function enforces 10
+  generations per user per hour with a per-user advisory lock; its log
+  table has no client grants.
 
 ## 7. Client hardening
 

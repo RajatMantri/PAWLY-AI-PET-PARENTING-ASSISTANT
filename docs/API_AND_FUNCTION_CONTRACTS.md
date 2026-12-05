@@ -1,7 +1,6 @@
 # API_AND_FUNCTION_CONTRACTS.md
 
-Status: Proposed for V1 (implemented in Phase 8)
-Last updated: 2026-12-04
+Status: Updated for the AI Care Planner (Phase 8/9, Gemini) — 2026-12-05
 
 ## Conventions (all Edge Functions)
 
@@ -10,76 +9,85 @@ Last updated: 2026-12-04
 - Failure: 400 (bad input), 401 (missing/invalid JWT), 403 (not owner),
   429 (rate limited), 500 (unexpected) with body
   `{ "error": { "code": string, "message": string } }`.
-- CORS: preflight handled; explicit origin allowlist; `OPTIONS` returns 204.
-- All bodies Zod-validated; unknown fields stripped.
+- CORS: preflight handled; `ALLOWED_ORIGINS` allowlist (any origin if
+  unset — acceptable because every request needs a user token);
+  `OPTIONS` returns 204.
 
 ## 1. generate-care-plan
 
-Generates an AI care-routine proposal. Persisted: **nothing**.
+Generates an AI care-routine plan from the owner's own plain-language
+instructions using Google Gemini (`gemini-3.5-flash-lite` by default,
+override with the `GEMINI_MODEL` secret). Persisted: nothing by the
+function itself; the client saves the draft to `ai_care_plans`.
 
 **Request**
 ```json
-{ "petId": "uuid" }
+{ "petId": "uuid", "instructions": "10–2000 chars", "preferences": "≤ 200 chars, optional" }
 ```
-Schema: `{ petId: z.string().uuid() }`
 
-**200 Response**
-```json
-{
-  "proposal": {
-    "summary": "string, ≤ 160 chars",
-    "daily":  [ { "title": "string ≤ 80", "category": "feeding|walking|grooming|health|custom",
-                  "timeOfDay": "HH:mm | null", "daysOfWeek": "1..7 subset", "notes": "string ≤ 240 | null" } ],
-    "weekly": [ "same item shape, max 7" ]
-  }
-}
-```
-Limits: daily ≤ 14 items, weekly ≤ 7.
+**200 Response** — shape documented in `AI_CARE_PLANNER.md` §4
+(`planTitle`, `summary`, `items[]` with per-item `needsReview`
+reasons, `notAdded[]`).
 
 **Errors**
 | Code | HTTP | Cause |
 | --- | --- | --- |
-| `invalid_body` | 400 | Malformed/missing petId |
+| `invalid_body` | 400 | Malformed body, length limits, bad UUID |
 | `unauthorized` | 401 | JWT missing/invalid |
-| `pet_not_found` | 403 | Pet missing or caller not owner |
+| `pet_not_found` | 403 | Pet missing, archived, or caller not owner |
+| `not_configured` | 500 | `GEMINI_API_KEY` secret not set |
 | `rate_limited` | 429 | > 10 generations per user per hour |
-| `upstream_unavailable` | 502 | OpenAI timeout/unreachable |
-| `invalid_model_output` | 502 | OpenAI output failed validation after retry |
+| `upstream_unavailable` | 502 | Gemini timeout/unreachable/5xx |
+| `invalid_model_output` | 502 | Gemini output failed validation after retry |
+| `server_error` | 500 | Unexpected |
 
-## 2. activate-care-plan
+Notes: uses the caller's JWT against the anon key (RLS applies; no
+service-role key). Rate limit is claimed via the `claim_ai_generation`
+RPC before calling the model.
 
-Persists an edited proposal as care tasks. Idempotent per identical item.
+## 2. activate-care-plan (database function, NOT an Edge Function)
 
-**Request**
+Activation is the RPC `activate_care_plan(p_plan_id uuid, p_items jsonb)`
+— one transaction that validates the approved items, inserts them into
+`care_tasks` with `source = 'ai'`, and marks the plan activated.
+
+**Request (via `supabase.rpc`)**
 ```json
-{
-  "petId": "uuid",
-  "summary": "string ≤ 160 | null",
-  "items": [
-    { "title": "string ≤ 80", "category": "feeding|walking|grooming|health|custom",
-      "timeOfDay": "HH:mm | null", "daysOfWeek": [1,7], "notes": "string ≤ 240 | null" }
-  ]
-}
+{ "p_plan_id": "uuid", "p_items": [
+  { "title": "string 1–80", "category": "feeding|walking|grooming|health|custom",
+    "timeOfDay": "HH:mm | null", "daysOfWeek": [1,7], "notes": "≤ 240 chars | null" } ] }
 ```
-Schema: `items` 1..21, each with `daysOfWeek` non-empty subset of 1..7.
+`p_items`: 1–21 items, `daysOfWeek` non-empty subset of 1–7, notes must
+not start with `pawly:schedule:` (reserved for schedule shadow tasks).
 
 **200 Response**
 ```json
-{ "inserted": 5, "skipped": 1, "careTaskIds": ["uuid", "..."] }
+{ "inserted": 5, "skipped": 1 }
 ```
 
-**Errors**
-| Code | HTTP | Cause |
-| --- | --- | --- |
-| `invalid_body` | 400 | Schema violation (limits, enums, empty items) |
-| `unauthorized` | 401 | JWT missing/invalid |
-| `pet_not_found` | 403 | Pet missing or caller not owner |
-| `duplicate_limit` | 409 | Every item already exists (nothing to insert) |
+**Errors (raised as Postgres exceptions)**
+| Code | Cause |
+| --- | --- |
+| `not_signed_in` | No authenticated session |
+| `plan_not_found` | Plan missing or caller not owner |
+| `already_activated` | Plan status is not `draft` |
+| `pet_not_found` | Pet missing, archived, or not owned by caller |
+| `invalid_items` | Not an array of 1–21 items |
+| `invalid_title` / `invalid_category` / `invalid_time` / `invalid_days` / `invalid_notes` | Item validation |
 
-## 3. Client-side data access (not Edge Functions)
+## 3. claim_ai_generation (database function)
 
-All other reads/writes go through supabase-js directly against RLS-protected
-tables, wrapped in feature services. Table contracts are defined by
-`DATABASE_SCHEMA.md`; TanStack Query keys use the convention
-`["pets"]`, `["care-tasks", petId, dateISO]`, `["vaccinations", petId]`,
-`["appointments", petId]`, `["profile"]`.
+RPC used by `generate-care-plan` only. Returns `true` and logs the
+attempt if the caller is under 10 generations per hour, otherwise
+`false`. Takes no arguments; `ai_generation_log` has no client grants.
+
+## 4. Client-side data access (not Edge Functions)
+
+All other reads/writes go through supabase-js directly against
+RLS-protected tables, wrapped in feature services. The AI planner adds
+the `ai_care_plans` table (SELECT, INSERT of draft fields, UPDATE of
+`(plan_title, summary, items)` on drafts, DELETE of drafts) — column
+grants prevent clients writing `user_id`, `status`, `activated_at` or
+`approved_items`. TanStack Query keys use the convention
+`["pets"]`, `["care-tasks", petId, dateISO]`, `["ai-care-plans", petId]`,
+`["vaccinations", petId]`, `["appointments", petId]`, `["profile"]`.
