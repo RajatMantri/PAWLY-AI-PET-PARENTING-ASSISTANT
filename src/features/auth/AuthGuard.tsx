@@ -1,0 +1,44 @@
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
+import { useAuth } from './AuthProvider';
+
+/**
+ * Wraps protected routes. Signed-out visitors are sent to /login; signed-in
+ * visitors skip /login and /signup entirely.
+ */
+export function AuthGuard() {
+  const { session, initializing } = useAuth();
+  const location = useLocation();
+
+  if (initializing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" aria-label="Loading" />
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+
+  return <Outlet />;
+}
+
+export function RedirectIfAuthenticated() {
+  const { session, initializing } = useAuth();
+
+  if (initializing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" aria-label="Loading" />
+      </div>
+    );
+  }
+
+  if (session) {
+    return <Navigate to="/app/dashboard" replace />;
+  }
+
+  return <Outlet />;
+}
